@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, TextInput, Alert, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { InventoryItem } from '../types';
-import { CATEGORIES } from '../constants';
+import { CATEGORIES, UNITS } from '../constants';
 import { DatePicker } from './forms/DatePicker';
+import { computeExpiryStatus } from '../utils/expiry';
 
 interface ItemEditModalProps {
 	visible: boolean;
@@ -19,23 +20,6 @@ const formatDate = (date: Date): string => {
 	return `${year}-${month}-${day}`;
 };
 
-const normalizeDate = (date: Date): Date => {
-	return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-};
-
-const calculateDaysUntilExpiry = (expiryDate: Date): number => {
-	const today = normalizeDate(new Date());
-	const expiry = normalizeDate(expiryDate);
-	const diffMs = expiry.getTime() - today.getTime();
-	return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-};
-
-const getStatusFromDays = (days: number): InventoryItem['status'] => {
-	if (days <= 3) return 'urgent';
-	if (days <= 7) return 'soon';
-	return 'safe';
-};
-
 const ItemEditModal: React.FC<ItemEditModalProps> = ({
 	visible,
 	item,
@@ -49,16 +33,24 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 	const [expiryDate, setExpiryDate] = useState<Date>(new Date());
 
 	useEffect(() => {
-		if (!item) return;
-		setName(item.name);
-		setQuantity(String(item.quantity));
-		setUnit(item.unit || 'unité');
-		setCategory(item.category);
-		const parsedDate = new Date(item.expiryDate);
-		setExpiryDate(isNaN(parsedDate.getTime()) ? new Date() : parsedDate);
-	}, [item]);
+		if (!visible) return;
+		if (item) {
+			setName(item.name);
+			setQuantity(String(item.quantity));
+			setUnit(item.unit || 'unité');
+			setCategory(item.category);
+			const parsedDate = new Date(item.expiryDate);
+			setExpiryDate(isNaN(parsedDate.getTime()) ? new Date() : parsedDate);
+		} else {
+			setName('');
+			setQuantity('1');
+			setUnit('unité');
+			setCategory(CATEGORIES[1]);
+			setExpiryDate(new Date());
+		}
+	}, [visible, item]);
 
-	if (!item) return null;
+	const isCreating = item === null;
 
 	const handleSave = () => {
 		if (!name.trim()) {
@@ -72,19 +64,22 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 			return;
 		}
 
-		const daysUntilExpiry = calculateDaysUntilExpiry(expiryDate);
-		const updatedItem: InventoryItem = {
-			...item,
+		const isoExpiry = formatDate(expiryDate);
+		const { daysUntilExpiry, status } = computeExpiryStatus(isoExpiry);
+		const savedItem: InventoryItem = {
+			id: item?.id ?? Date.now().toString(),
+			image: item?.image ?? 'https://picsum.photos/200',
+			barcode: item?.barcode,
 			name: name.trim(),
 			quantity: parsedQuantity,
 			unit: unit.trim() || 'unité',
 			category,
-			expiryDate: formatDate(expiryDate),
+			expiryDate: isoExpiry,
 			daysUntilExpiry,
-			status: getStatusFromDays(daysUntilExpiry),
+			status,
 		};
 
-		onSave(updatedItem);
+		onSave(savedItem);
 	};
 
 	return (
@@ -94,15 +89,19 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 			visible={visible}
 			onRequestClose={onClose}
 		>
-			<View style={styles.modalOverlay}>
+			<KeyboardAvoidingView
+				behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+				style={styles.modalOverlay}
+			>
 				<View style={styles.modalContent}>
 					<View style={styles.modalHeader}>
-						<Text style={styles.modalTitle}>Modifier l'article</Text>
+						<Text style={styles.modalTitle}>{isCreating ? 'Ajouter un aliment' : 'Modifier l\'article'}</Text>
 						<TouchableOpacity onPress={onClose}>
 							<Ionicons name="close" size={24} color="#374151" />
 						</TouchableOpacity>
 					</View>
 
+					<ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 					<View style={styles.inputGroup}>
 						<Text style={styles.label}>Nom du produit</Text>
 						<TextInput
@@ -126,17 +125,22 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 
 					<View style={styles.inputGroup}>
 						<Text style={styles.label}>Unité</Text>
-						<TextInput
-							style={styles.input}
-							value={unit}
-							onChangeText={setUnit}
-							placeholder="unité"
-						/>
+						<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+							{UNITS.map((u) => (
+								<TouchableOpacity
+									key={u}
+									style={[styles.catOption, unit === u && styles.catOptionActive]}
+									onPress={() => setUnit(u)}
+								>
+									<Text style={[styles.catOptionText, unit === u && styles.catOptionTextActive]}>{u}</Text>
+								</TouchableOpacity>
+							))}
+						</ScrollView>
 					</View>
 
 					<View style={styles.inputGroup}>
 						<Text style={styles.label}>Catégorie</Text>
-						<View style={styles.categorySelect}>
+						<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
 							{CATEGORIES.slice(1).map((cat) => (
 								<TouchableOpacity
 									key={cat}
@@ -148,7 +152,7 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 									</Text>
 								</TouchableOpacity>
 							))}
-						</View>
+						</ScrollView>
 					</View>
 
 					<View style={styles.inputGroup}>
@@ -158,6 +162,7 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 							label="Date d'expiration"
 						/>
 					</View>
+					</ScrollView>
 
 					<View style={styles.actions}>
 						<TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
@@ -168,7 +173,7 @@ const ItemEditModal: React.FC<ItemEditModalProps> = ({
 						</TouchableOpacity>
 					</View>
 				</View>
-			</View>
+			</KeyboardAvoidingView>
 		</Modal>
 	);
 };
@@ -184,7 +189,7 @@ const styles = StyleSheet.create({
 		borderTopLeftRadius: 24,
 		borderTopRightRadius: 24,
 		padding: 24,
-		minHeight: 420,
+		maxHeight: '90%',
 	},
 	modalHeader: {
 		flexDirection: 'row',
@@ -214,10 +219,10 @@ const styles = StyleSheet.create({
 		padding: 12,
 		fontSize: 16,
 	},
-	categorySelect: {
+	chipRow: {
 		flexDirection: 'row',
-		flexWrap: 'wrap',
 		gap: 8,
+		paddingVertical: 2,
 	},
 	catOption: {
 		paddingHorizontal: 12,

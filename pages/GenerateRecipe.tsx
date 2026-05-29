@@ -6,6 +6,7 @@ import { InventoryItem, Recipe } from '../types';
 import { spoonacularService } from '../services/SpoonacularService';
 import { RecipeCard } from '../components/features/recipes/RecipeCard';
 import RecipeDetail from './RecipeDetail';
+import { translations } from '../i18n/translations';
 
 interface GenerateRecipeProps {
   inventory: InventoryItem[];
@@ -14,8 +15,11 @@ interface GenerateRecipeProps {
 }
 
 const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRecipesGenerated }) => {
-  const { isDarkMode } = useAppContext();
-  const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  const { isDarkMode, language } = useAppContext();
+  const t = translations[language];
+  const [selectedItems, setSelectedItems] = useState<string[]>(
+    () => inventory.filter(item => item.status === 'urgent').map(item => item.id)
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedRecipes, setGeneratedRecipes] = useState<Recipe[]>([]);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
@@ -50,7 +54,7 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
       .map(item => item.name);
     
     if (selectedIngredients.length === 0) {
-      Alert.alert('Aucun ingrédient', 'Veuillez sélectionner au moins un ingrédient');
+      Alert.alert(t.noIngredient, t.selectAtLeastOne);
       return;
     }
 
@@ -58,13 +62,13 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
 
     try {
       // Rechercher des recettes avec Spoonacular
-      const spoonacularRecipes = await spoonacularService.searchByIngredients(selectedIngredients);
+      const spoonacularRecipes = await spoonacularService.searchByIngredients(selectedIngredients, { language });
 
       console.log('Recettes Spoonacular (objets):', spoonacularRecipes);
       
       if (spoonacularRecipes.length === 0) {
         setIsGenerating(false);
-        Alert.alert('Aucune recette', 'Aucune recette trouvée avec ces ingrédients');
+        Alert.alert(t.noRecipeFound, t.noRecipeFoundDesc);
         return;
       }
 
@@ -77,7 +81,7 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
       for (const r of spoonacularRecipes.slice(0, 3)) {
         try {
           console.log(`Fetching details for recipe ${r.id}...`);
-          const details = await spoonacularService.getRecipeById(r.id);
+          const details = await spoonacularService.getRecipeById(r.id, { language });
           console.log(`Details for ${r.id}:`, JSON.stringify(details, null, 2));
           
           recipes.push({
@@ -110,8 +114,8 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
       }
       
       Alert.alert(
-        'Recettes générées !',
-        `${recipes.length} recette${recipes.length > 1 ? 's' : ''} trouvée${recipes.length > 1 ? 's' : ''}.`,
+        t.recipesGenerated,
+        `${recipes.length} ${recipes.length > 1 ? t.recipesFoundCount : t.recipeFound}.`,
         [{ text: 'OK' }]
       );
 
@@ -119,8 +123,8 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
       setIsGenerating(false);
       console.error('Erreur lors de la génération:', error);
       Alert.alert(
-        'Erreur',
-        'Impossible de générer des recettes. Vérifiez votre connexion et réessayez.'
+        t.error,
+        t.recipeGenerationError
       );
     }
   };
@@ -140,18 +144,18 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
         <TouchableOpacity style={styles.backButton} onPress={onBack}>
           <Ionicons name="arrow-back" size={24} color={isDarkMode ? '#fff' : '#111827'} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, isDarkMode && styles.darkHeaderTitle]}>Générer une recette</Text>
+        <Text style={[styles.headerTitle, isDarkMode && styles.darkHeaderTitle]}>{t.generateRecipe}</Text>
         <View style={{ width: 40 }} />
       </View>
 
       {/* Selection Header */}
       <View style={[styles.selectionHeader, isDarkMode && styles.darkSelectionHeader]}>
         <Text style={[styles.selectionText, isDarkMode && styles.darkSelectionText]}>
-          {selectedItems.length} ingrédient{selectedItems.length > 1 ? 's' : ''} sélectionné{selectedItems.length > 1 ? 's' : ''}
+          {selectedItems.length} {selectedItems.length > 1 ? t.ingredientsSelectedPlural : t.ingredientsSelected}
         </Text>
         <TouchableOpacity onPress={selectAll}>
           <Text style={styles.selectAllText}>
-            {selectedItems.length === inventory.length ? 'Tout désélectionner' : 'Tout sélectionner'}
+            {selectedItems.length === inventory.length ? t.deselectAll : t.selectAll}
           </Text>
         </TouchableOpacity>
       </View>
@@ -161,10 +165,10 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
         <View style={styles.emptyContent}>
           <Ionicons name="basket-outline" size={80} color={isDarkMode ? '#374151' : '#e5e7eb'} />
           <Text style={[styles.emptyTitle, isDarkMode && styles.darkTitle]}>
-            Inventaire vide
+            {t.emptyInventory}
           </Text>
           <Text style={[styles.emptySubtitle, isDarkMode && styles.darkSubtitle]}>
-            Ajoutez des ingrédients à votre inventaire pour générer des recettes
+            {t.emptyInventoryDesc}
           </Text>
         </View>
       ) : generatedRecipes.length > 0 ? (
@@ -173,11 +177,11 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
           <View style={styles.recipesHeader}>
             <Ionicons name="sparkles" size={24} color="#22c55e" />
             <Text style={[styles.recipesTitle, isDarkMode && styles.darkTitle]}>
-              Recettes trouvées
+              {t.recipesFound}
             </Text>
           </View>
           <Text style={[styles.recipesSubtitle, isDarkMode && styles.darkSubtitle]}>
-            {generatedRecipes.length} recette{generatedRecipes.length > 1 ? 's' : ''} basée{generatedRecipes.length > 1 ? 's' : ''} sur vos ingrédients
+            {generatedRecipes.length} {generatedRecipes.length > 1 ? t.recipesFoundDescPlural : t.recipesFoundDesc}
           </Text>
           
           {generatedRecipes.map(recipe => (
@@ -198,15 +202,15 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
           >
             <Ionicons name="refresh" size={20} color={isDarkMode ? '#fff' : '#111827'} />
             <Text style={[styles.newSearchText, isDarkMode && styles.darkNewSearchText]}>
-              Nouvelle recherche
+              {t.newSearch}
             </Text>
           </TouchableOpacity>
         </ScrollView>
       ) : (
-        /* Ingredients List - 2 colonnes */
+        /* Ingredients List - 2 colonnes, urgents en tête */
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {inventory.map(item => {
+            {[...inventory].sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry).map(item => {
               const isSelected = selectedItems.includes(item.id);
               return (
                 <TouchableOpacity
@@ -267,12 +271,12 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
             {isGenerating ? (
               <>
                 <ActivityIndicator color="#fff" />
-                <Text style={styles.generateButtonText}>Génération en cours...</Text>
+                <Text style={styles.generateButtonText}>{t.generating}</Text>
               </>
             ) : (
               <>
                 <Ionicons name="sparkles" size={20} color="#fff" />
-                <Text style={styles.generateButtonText}>Générer des recettes</Text>
+                <Text style={styles.generateButtonText}>{t.generate}</Text>
               </>
             )}
           </TouchableOpacity>

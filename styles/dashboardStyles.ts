@@ -45,4 +45,48 @@ export const dashboardStyles = StyleSheet.create({
     flexDirection: 'row',
     paddingLeft: 16,
   },
+  promoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    marginHorizontal: 16,
+    marginBottom: 24,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#fef9c3',
+    gap: 12,
+  },
+  darkPromoCard: {
+    backgroundColor: '#1f2937',
+    borderColor: '#374151',
+  },
+  promoIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#fef9c3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promoText: {
+    flex: 1,
+  },
+  promoTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 2,
+  },
+  darkPromoTitle: {
+    color: '#fff',
+  },
+  promoSubtitle: {
+    fontSize: 12,
+    color: '#6b7280',
+    lineHeight: 16,
+  },
+  darkPromoSubtitle: {
+    color: '#9ca3af',
+  },
 });

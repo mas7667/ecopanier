@@ -1,37 +1,118 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, ActivityIndicator, Modal, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Header from '../components/Header';
-import { MOCK_RECIPES } from '../constants';
-import { generateRecipeSuggestion } from '../services/geminiService';
 import { RecipesProps, Recipe } from '../types';
 import { useAppContext } from '../context/AppContext';
+import { translations } from '../i18n/translations';
 import GenerateRecipe from './GenerateRecipe';
+import RecipeDetail from './RecipeDetail';
+import { computeCompatibility } from '../utils/recipeCompatibility';
+import { recipeService } from '../services/recipeService';
+import { spoonacularService } from '../services/SpoonacularService';
+
+const COMPAT_FILTERS = [0, 25, 50, 75] as const;
 
 const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
-  const { isDarkMode } = useAppContext();
+  const { isDarkMode, language } = useAppContext();
+  const t = translations[language];
   const [activeTab, setActiveTab] = useState<'suggested' | 'all'>('suggested');
-  const [loadingAI, setLoadingAI] = useState(false);
-  const [generatedRecipe, setGeneratedRecipe] = useState<Recipe | null>(null);
   const [showGeneratePage, setShowGeneratePage] = useState(false);
+  const [minCompatibility, setMinCompatibility] = useState<0 | 25 | 50 | 75>(0);
+  const [savedRecipes, setSavedRecipes] = useState<Recipe[]>([]);
+  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [suggestedRecipes, setSuggestedRecipes] = useState<Recipe[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const displayedRecipes = activeTab === 'suggested' 
-    ? MOCK_RECIPES.filter(r => r.isSuggested) 
-    : MOCK_RECIPES;
+  useEffect(() => {
+    recipeService.getSavedRecipes()
+      .then(recipes => setSavedRecipes(recipes))
+      .catch(() => {});
+  }, []);
 
-  const handleGenerateAI = async () => {
-    // Afficher une page vide pour le moment
-    setGeneratedRecipe(null);
-    setShowGeneratePage(true);
+  // Auto-generate suggestions: all inventory sorted by urgency (expiring first)
+  useEffect(() => {
+    if (activeTab !== 'suggested' || inventory.length === 0) return;
+
+    let cancelled = false;
+    const fetchSuggestions = async () => {
+      setLoadingSuggestions(true);
+      setSuggestedRecipes([]);
+      try {
+        const sortedIngredients = [...inventory]
+          .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry)
+          .map(i => i.name);
+
+        const results = await spoonacularService.searchByIngredients(sortedIngredients, { language });
+        if (cancelled) return;
+
+        const recipes: Recipe[] = [];
+        for (const r of results.slice(0, 5)) {
+          if (cancelled) break;
+          try {
+            const details = await spoonacularService.getRecipeById(r.id, { language });
+            recipes.push({
+              id: `spoon-${r.id}`,
+              name: details.title,
+              description: details.summary,
+              image: details.image,
+              prepTime: details.readyInMinutes || 30,
+              servings: details.servings,
+              difficulty: 'Moyen' as const,
+              ingredients: details.ingredients,
+              steps: details.instructions
+                ? details.instructions.split('\n').filter((s: string) => s.trim())
+                : [],
+              availableIngredients: r.usedIngredients?.length || 0,
+              totalIngredients: (r.usedIngredients?.length || 0) + (r.missedIngredients?.length || 0),
+              isSuggested: true,
+            });
+          } catch {}
+        }
+        if (!cancelled) setSuggestedRecipes(recipes);
+      } catch {}
+      if (!cancelled) setLoadingSuggestions(false);
+    };
+
+    fetchSuggestions();
+    return () => { cancelled = true; };
+  }, [activeTab, inventory.length, refreshKey, language]);
+
+  const activeRecipes = activeTab === 'suggested' ? suggestedRecipes : savedRecipes;
+  const recipesWithScore = activeRecipes
+    .map(recipe => ({
+      recipe,
+      compatibility: computeCompatibility(recipe.ingredients, inventory),
+    }))
+    .filter(({ compatibility }) => compatibility >= minCompatibility)
+    .sort((a, b) => b.compatibility - a.compatibility);
+
+  const handleRecipesGenerated = (recipes: Recipe[]) => {
+    setSavedRecipes(prev => {
+      const existingIds = new Set(prev.map(r => r.id));
+      const newRecipes = recipes.filter(r => !existingIds.has(r.id));
+      return [...prev, ...newRecipes];
+    });
+    setShowGeneratePage(false);
   };
+
+  if (selectedRecipe) {
+    return (
+      <RecipeDetail
+        recipe={selectedRecipe}
+        onBack={() => setSelectedRecipe(null)}
+      />
+    );
+  }
 
   const mainContent = (
     <View style={[styles.container, isDarkMode && styles.darkContainer]}>
       <Header appName="EcoManger" />
       <ScrollView contentContainerStyle={[styles.content, isDarkMode && styles.darkContent]}>
         <View style={styles.header}>
-          <Text style={[styles.title, isDarkMode && styles.darkTitle]}>Recettes</Text>
-          <Text style={[styles.subtitle, isDarkMode && styles.darkSubtitle]}>Cuisinez avec ce que vous avez</Text>
+          <Text style={[styles.title, isDarkMode && styles.darkTitle]}>{t.recipesTitle}</Text>
+          <Text style={[styles.subtitle, isDarkMode && styles.darkSubtitle]}>{t.recipesSubtitle}</Text>
         </View>
 
         {/* Tabs */}
@@ -41,49 +122,117 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
             onPress={() => setActiveTab('suggested')}
           >
             <Ionicons name="sparkles" size={14} color={activeTab === 'suggested' ? '#fff' : isDarkMode ? '#6b7280' : '#6b7280'} />
-            <Text style={[styles.tabText, activeTab === 'suggested' && styles.tabTextActive, isDarkMode && styles.darkTabText, activeTab === 'suggested' && isDarkMode && styles.darkTabTextActive]}>Suggérées</Text>
+            <Text style={[styles.tabText, activeTab === 'suggested' && styles.tabTextActive, isDarkMode && styles.darkTabText, activeTab === 'suggested' && isDarkMode && styles.darkTabTextActive]}>{t.suggested}</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={[styles.tab, activeTab === 'all' && styles.tabActive, isDarkMode && styles.darkTab, activeTab === 'all' && isDarkMode && styles.darkTabActive]}
             onPress={() => setActiveTab('all')}
           >
-            <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive, isDarkMode && styles.darkTabText, activeTab === 'all' && isDarkMode && styles.darkTabTextActive]}>Toutes</Text>
+            <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive, isDarkMode && styles.darkTabText, activeTab === 'all' && isDarkMode && styles.darkTabTextActive]}>{t.all}</Text>
           </TouchableOpacity>
         </View>
 
-        {activeTab === 'suggested' && (
-          <View style={[styles.aiCard, isDarkMode && styles.darkAiCard]}>
-            <View style={styles.aiHeader}>
-               <Ionicons name="sparkles" size={20} color="#00C8B4" />
-               <Text style={[styles.aiTitle, isDarkMode && styles.darkAiTitle]}>Chef IA</Text>
-            </View>
-            <Text style={[styles.aiDesc, isDarkMode && styles.darkAiDesc]}>Générez une recette unique basée sur vos {inventory.length} ingrédients disponibles.</Text>
-            <TouchableOpacity 
-              style={styles.aiButton}
-              onPress={handleGenerateAI}
-              disabled={loadingAI}
-            >
-              {loadingAI ? (
-                 <ActivityIndicator color="#fff" size="small" />
-              ) : (
-                 <Text style={styles.aiButtonText}>Générer une recette</Text>
-              )}
-            </TouchableOpacity>
+        {/* Chef IA card — present in both tabs, content adapts */}
+        <View style={[styles.aiCard, isDarkMode && styles.darkAiCard]}>
+          <View style={styles.aiHeader}>
+            <Ionicons name="sparkles" size={20} color="#00C8B4" />
+            <Text style={[styles.aiTitle, isDarkMode && styles.darkAiTitle]}>Chef IA</Text>
           </View>
-        )}
+          {activeTab === 'suggested' ? (
+            <>
+              <Text style={[styles.aiDesc, isDarkMode && styles.darkAiDesc]}>
+                {inventory.filter(i => i.status === 'urgent' || i.status === 'soon').length > 0
+                  ? `${inventory.filter(i => i.status === 'urgent' || i.status === 'soon').length} aliment(s) expirent bientôt — recettes suggérées automatiquement en priorité.`
+                  : `Recettes générées automatiquement à partir de vos ${inventory.length} ingrédients.`}
+              </Text>
+              <TouchableOpacity
+                style={styles.aiButton}
+                onPress={() => setRefreshKey(k => k + 1)}
+                disabled={loadingSuggestions}
+              >
+                {loadingSuggestions
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={styles.aiButtonText}>Rafraîchir les suggestions</Text>}
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <Text style={[styles.aiDesc, isDarkMode && styles.darkAiDesc]}>
+                Choisissez vos ingrédients parmi votre inventaire et laissez le Chef IA vous proposer des recettes personnalisées.
+              </Text>
+              <TouchableOpacity
+                style={styles.aiButton}
+                onPress={() => setShowGeneratePage(true)}
+              >
+                <Text style={styles.aiButtonText}>Générer une recette</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+
+        {/* Filtres de compatibilité */}
+        <View style={styles.filterRow}>
+          {COMPAT_FILTERS.map(level => (
+            <TouchableOpacity
+              key={level}
+              style={[styles.filterChip, minCompatibility === level && styles.filterChipActive, isDarkMode && styles.darkFilterChip, minCompatibility === level && isDarkMode && styles.darkFilterChipActive]}
+              onPress={() => setMinCompatibility(level)}
+            >
+              <Text style={[styles.filterChipText, minCompatibility === level && styles.filterChipTextActive]}>
+                {level === 0 ? t.all : `${level}%+`}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
         {/* Recipe List */}
         <View style={styles.list}>
-          {displayedRecipes.map(recipe => {
-             const compatibility = recipe.totalIngredients ? Math.round((recipe.availableIngredients! / recipe.totalIngredients) * 100) : 0;
-             
-             return (
+          {activeTab === 'suggested' && loadingSuggestions ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#00C8B4" />
+              <Text style={[styles.loadingText, isDarkMode && { color: '#9ca3af' }]}>
+                Recherche de recettes pour vos ingrédients...
+              </Text>
+            </View>
+          ) : activeTab === 'suggested' && inventory.length === 0 ? (
+            <View style={styles.emptyFilter}>
+              <Ionicons name="basket-outline" size={48} color={isDarkMode ? '#374151' : '#d1d5db'} />
+              <Text style={[styles.emptyFilterText, isDarkMode && styles.darkTitle]}>Inventaire vide</Text>
+              <Text style={[styles.emptyFilterText, { fontSize: 13, opacity: 0.7 }]}>
+                Ajoutez des aliments pour obtenir des suggestions automatiques
+              </Text>
+            </View>
+          ) : activeTab === 'all' && savedRecipes.length === 0 ? (
+            <View style={styles.emptyFilter}>
+              <Ionicons name="restaurant-outline" size={48} color={isDarkMode ? '#374151' : '#d1d5db'} />
+              <Text style={[styles.emptyFilterText, isDarkMode && styles.darkTitle]}>{t.noRecipesYet}</Text>
+              <Text style={[styles.emptyFilterText, isDarkMode && styles.darkTitle, { fontSize: 13, marginTop: 4, opacity: 0.7 }]}>{t.noRecipesYetDesc}</Text>
+              <TouchableOpacity style={styles.emptyBtn} onPress={() => setShowGeneratePage(true)}>
+                <Ionicons name="sparkles" size={16} color="#fff" />
+                <Text style={styles.emptyBtnText}>{t.generateWithInventory}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : recipesWithScore.length === 0 ? (
+            <View style={styles.emptyFilter}>
+              <Ionicons name="filter-outline" size={40} color={isDarkMode ? '#374151' : '#e5e7eb'} />
+              <Text style={[styles.emptyFilterText, isDarkMode && styles.darkTitle]}>
+                {t.noRecipesYet} ({minCompatibility}%+)
+              </Text>
+            </View>
+          ) : (
+            recipesWithScore.map(({ recipe, compatibility }) => (
               <View key={recipe.id} style={styles.card}>
                 <View style={styles.imageContainer}>
                   <Image source={{ uri: recipe.image }} style={styles.image} />
                   <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{recipe.availableIngredients}/{recipe.totalIngredients} ingrédients</Text>
+                    <Text style={styles.badgeText}>{compatibility}% compatible</Text>
                   </View>
+                  {recipe.isSaved && (
+                    <View style={styles.savedBadge}>
+                      <Ionicons name="bookmark" size={12} color="#fff" />
+                      <Text style={styles.savedBadgeText}>{t.savedRecipe}</Text>
+                    </View>
+                  )}
                 </View>
 
                 <View style={styles.cardBody}>
@@ -92,11 +241,11 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
 
                   <View style={styles.metaRow}>
                     <View style={styles.metaItem}>
-                      <Ionicons name="time-outline" size={14} color={isDarkMode ? '#9ca3af' : '#9ca3af'} />
+                      <Ionicons name="time-outline" size={14} color="#9ca3af" />
                       <Text style={[styles.metaText, isDarkMode && styles.darkMetaText]}>{recipe.prepTime} min</Text>
                     </View>
                     <View style={styles.metaItem}>
-                      <Ionicons name="people-outline" size={14} color={isDarkMode ? '#9ca3af' : '#9ca3af'} />
+                      <Ionicons name="people-outline" size={14} color="#9ca3af" />
                       <Text style={[styles.metaText, isDarkMode && styles.darkMetaText]}>{recipe.servings} pers.</Text>
                     </View>
                     <View style={[styles.difficultyBadge, isDarkMode && styles.darkDifficultyBadge]}>
@@ -106,24 +255,27 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
 
                   <View style={styles.progressContainer}>
                     <View style={styles.progressHeader}>
-                       <Text style={[styles.progressLabel, isDarkMode && styles.darkProgressLabel]}>Compatibilité</Text>
-                       <Text style={[styles.progressValue, isDarkMode && styles.darkProgressValue, { color: compatibility > 50 ? '#00C8B4' : isDarkMode ? '#9ca3af' : '#9ca3af' }]}>
-                         {compatibility}%
-                       </Text>
+                      <Text style={[styles.progressLabel, isDarkMode && styles.darkProgressLabel]}>Compatibilité</Text>
+                      <Text style={[styles.progressValue, { color: compatibility > 50 ? '#00C8B4' : '#9ca3af' }]}>
+                        {compatibility}%
+                      </Text>
                     </View>
                     <View style={[styles.track, isDarkMode && styles.darkTrack]}>
                       <View style={[styles.bar, { width: `${compatibility}%` }]} />
                     </View>
                   </View>
 
-                  <TouchableOpacity style={[styles.actionButton, isDarkMode && styles.darkActionButton]}>
-                    <Ionicons name="heart" size={16} color="#fff" />
+                  <TouchableOpacity
+                    style={[styles.actionButton, isDarkMode && styles.darkActionButton]}
+                    onPress={() => setSelectedRecipe(recipe)}
+                  >
+                    <Ionicons name="book-outline" size={16} color="#fff" />
                     <Text style={styles.actionButtonText}>Voir la recette</Text>
                   </TouchableOpacity>
                 </View>
               </View>
-             );
-          })}
+            ))
+          )}
         </View>
       </ScrollView>
 
@@ -133,9 +285,10 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
   // Page de génération de recette
   if (showGeneratePage) {
     return (
-      <GenerateRecipe 
-        inventory={inventory} 
-        onBack={() => setShowGeneratePage(false)} 
+      <GenerateRecipe
+        inventory={inventory}
+        onBack={() => setShowGeneratePage(false)}
+        onRecipesGenerated={handleRecipesGenerated}
       />
     );
   }
@@ -268,6 +421,132 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13,
   },
+  suggestedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#ecfdf5',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#d1fae5',
+  },
+  darkSuggestedBar: {
+    backgroundColor: '#1f2937',
+    borderColor: '#374151',
+  },
+  suggestedBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  suggestedBarText: {
+    fontSize: 12,
+    color: '#065f46',
+    fontWeight: '500',
+    flexShrink: 1,
+  },
+  darkSuggestedBarText: {
+    color: '#9ca3af',
+  },
+  refreshBtn: {
+    padding: 4,
+    marginLeft: 8,
+  },
+  generateCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  darkGenerateCard: {
+    backgroundColor: '#1f2937',
+    borderColor: '#374151',
+  },
+  generateCardText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  darkGenerateCardText: {
+    color: '#fff',
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    paddingVertical: 48,
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#f3f4f6',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  darkFilterChip: {
+    backgroundColor: '#1f2937',
+    borderColor: '#374151',
+  },
+  filterChipActive: {
+    backgroundColor: '#111827',
+    borderColor: '#111827',
+  },
+  darkFilterChipActive: {
+    backgroundColor: '#00C8B4',
+    borderColor: '#00C8B4',
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6b7280',
+  },
+  filterChipTextActive: {
+    color: '#fff',
+  },
+  emptyFilter: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    gap: 12,
+  },
+  emptyFilterText: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+  emptyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#00C8B4',
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  emptyBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
+  },
   list: {
     gap: 20,
   },
@@ -300,6 +579,23 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   badgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  savedBadge: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#00C8B4',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  savedBadgeText: {
     color: '#fff',
     fontSize: 10,
     fontWeight: '600',

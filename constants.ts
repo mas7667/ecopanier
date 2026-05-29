@@ -1,75 +1,48 @@
 import { InventoryItem, Recipe } from './types';
+import { computeExpiryStatus } from './utils/expiry';
+
+const addDays = (days: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+const mockItem = (
+  base: Omit<InventoryItem, 'expiryDate' | 'daysUntilExpiry' | 'status'>,
+  offsetDays: number
+): InventoryItem => {
+  const expiryDate = addDays(offsetDays);
+  return { ...base, expiryDate, ...computeExpiryStatus(expiryDate) };
+};
 
 export const MOCK_INVENTORY: InventoryItem[] = [
-  {
-    id: '1',
-    name: 'Pain de blé entier',
-    category: 'Boulangerie',
-    quantity: 1,
-    unit: 'unité',
-    expiryDate: '2024-12-27',
-    daysUntilExpiry: 1,
-    status: 'urgent',
-    image: 'https://picsum.photos/id/102/200/200', // Raspberry/Fruit placeholder
-    barcode: '068826904016'
-  },
-  {
-    id: '2',
-    name: 'Pommes Gala',
-    category: 'Fruits',
-    quantity: 6,
-    unit: 'unités',
-    expiryDate: '2024-12-28',
-    daysUntilExpiry: 2,
-    status: 'urgent',
-    image: 'https://picsum.photos/id/429/200/200', // Apple placeholder
-  },
-  {
-    id: '3',
-    name: 'Lait 2%',
-    category: 'Produits laitiers',
-    quantity: 1,
-    unit: 'L',
-    expiryDate: '2024-12-29',
-    daysUntilExpiry: 3,
-    status: 'urgent',
-    image: 'https://picsum.photos/id/425/200/200',
-    barcode: '06280000000'
-  },
-  {
-    id: '4',
-    name: 'Carottes',
-    category: 'Légumes',
-    quantity: 1,
-    unit: 'kg',
-    expiryDate: '2025-01-01',
-    daysUntilExpiry: 6,
-    status: 'soon',
-    image: 'https://picsum.photos/id/292/200/200', // Veggies
-  },
-  {
-    id: '5',
-    name: 'Poulet entier',
-    category: 'Viandes',
-    quantity: 1.5,
-    unit: 'kg',
-    expiryDate: '2025-01-04',
-    daysUntilExpiry: 9,
-    status: 'safe',
-    image: 'https://picsum.photos/id/608/200/200',
-  },
-  {
-    id: '6',
-    name: 'Yogourt grec',
-    category: 'Produits laitiers',
-    quantity: 4,
-    unit: 'unités',
-    expiryDate: '2025-01-09',
-    daysUntilExpiry: 14,
-    status: 'safe',
-    image: 'https://picsum.photos/id/425/200/200',
-    barcode: '05680000000'
-  }
+  mockItem({
+    id: '1', name: 'Pain de blé entier', category: 'Boulangerie',
+    quantity: 1, unit: 'unité', image: 'https://picsum.photos/id/102/200/200',
+    barcode: '068826904016',
+  }, 1),
+  mockItem({
+    id: '2', name: 'Pommes Gala', category: 'Fruits',
+    quantity: 6, unit: 'unités', image: 'https://picsum.photos/id/429/200/200',
+  }, 2),
+  mockItem({
+    id: '3', name: 'Lait 2%', category: 'Produits laitiers',
+    quantity: 1, unit: 'L', image: 'https://picsum.photos/id/425/200/200',
+    barcode: '06280000000',
+  }, 3),
+  mockItem({
+    id: '4', name: 'Carottes', category: 'Légumes',
+    quantity: 1, unit: 'kg', image: 'https://picsum.photos/id/292/200/200',
+  }, 6),
+  mockItem({
+    id: '5', name: 'Poulet entier', category: 'Viandes',
+    quantity: 1.5, unit: 'kg', image: 'https://picsum.photos/id/608/200/200',
+  }, 9),
+  mockItem({
+    id: '6', name: 'Yogourt grec', category: 'Produits laitiers',
+    quantity: 4, unit: 'unités', image: 'https://picsum.photos/id/425/200/200',
+    barcode: '05680000000',
+  }, 14),
 ];
 
 export const MOCK_RECIPES: Recipe[] = [
@@ -114,4 +87,16 @@ export const MOCK_RECIPES: Recipe[] = [
   }
 ];
 
-export const CATEGORIES = ['Toutes', 'Fruits', 'Légumes', 'Viandes', 'Produits laitiers', 'Boulangerie', 'Épicerie'];
+// Correspond exactement à l'enum category_type de Supabase
+export const CATEGORIES = [
+  'Toutes',
+  'Fruits', 'Légumes', 'Viandes', 'Poissons',
+  'Produits laitiers', 'Boulangerie', 'Céréales',
+  'Condiments', 'Boissons', 'Surgelés', 'Conserves', 'Autres',
+];
+
+// Correspond à l'enum unit_type de Supabase
+export const UNITS = ['unité', 'unités', 'kg', 'g', 'L', 'ml', 'tasse', 'c. à soupe', 'c. à café', 'pincée', 'tranche'];
+
+// Correspond à l'enum storage_location de Supabase
+export const STORAGE_LOCATIONS = ['Réfrigérateur', 'Congélateur', 'Placard', 'Cave', 'Comptoir'];

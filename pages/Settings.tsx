@@ -10,9 +10,10 @@ import { translations } from '../i18n/translations';
 
 interface SettingsProps {
   isDarkMode?: boolean;
+  onLogout?: () => void;
 }
 
-const Settings: React.FC<SettingsProps> = () => {
+const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
   const { isDarkMode, setIsDarkMode, language, setLanguage } = useAppContext();
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [currentPage, setCurrentPage] = useState<'settings' | 'personalInfo' | 'securityPrivacy'>('settings');
@@ -168,6 +169,7 @@ const Settings: React.FC<SettingsProps> = () => {
         {/* Logout Button */}
         <TouchableOpacity
           style={[styles.logoutButton, isDarkMode && styles.darkLogoutButton]}
+          onPress={onLogout}
         >
           <Ionicons name="log-out" size={20} color="#dc2626" />
           <Text style={[styles.logoutText, isDarkMode && styles.darkLogoutText]}>

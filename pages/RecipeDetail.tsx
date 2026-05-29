@@ -1,8 +1,10 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppContext } from '../context/AppContext';
 import { Recipe } from '../types';
+import { translations } from '../i18n/translations';
+import { recipeService } from '../services/recipeService';
 
 interface RecipeDetailProps {
   recipe: Recipe;
@@ -10,18 +12,76 @@ interface RecipeDetailProps {
 }
 
 const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
-  const { isDarkMode } = useAppContext();
+  const { isDarkMode, language } = useAppContext();
+  const t = translations[language];
+
+  const [isSaved, setIsSaved] = useState(recipe.isSaved ?? false);
+  const [savingRecipe, setSavingRecipe] = useState(false);
+
+  const [rating, setRating] = useState(recipe.rating ?? 0);
+  const [comment, setComment] = useState(recipe.comment ?? '');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [saved, ratingData] = await Promise.all([
+          recipeService.isSaved(recipe.id),
+          recipeService.getRating(recipe.id),
+        ]);
+        if (cancelled) return;
+        setIsSaved(saved);
+        if (ratingData) {
+          setRating(ratingData.rating);
+          setComment(ratingData.comment);
+        }
+      } catch { /* silencieux */ }
+    })();
+    return () => { cancelled = true; };
+  }, [recipe.id]);
+
+  const toggleSave = async () => {
+    setSavingRecipe(true);
+    try {
+      if (isSaved) {
+        await recipeService.unsaveRecipe(recipe.id);
+        setIsSaved(false);
+        Alert.alert('', t.unsavedSuccess);
+      } else {
+        await recipeService.saveRecipe(recipe);
+        setIsSaved(true);
+        Alert.alert('', t.savedSuccess);
+      }
+    } catch (e: any) {
+      Alert.alert(t.error, e?.message ?? 'Erreur');
+    } finally {
+      setSavingRecipe(false);
+    }
+  };
+
+  const handleSubmitRating = async () => {
+    if (rating === 0) {
+      Alert.alert(t.error, t.yourRating);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await recipeService.upsertRating(recipe.id, rating, comment);
+      Alert.alert('', t.ratingSuccess);
+    } catch (e: any) {
+      Alert.alert(t.error, e?.message ?? 'Erreur');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const getDifficultyColor = (difficulty: string) => {
     switch (difficulty.toLowerCase()) {
-      case 'facile':
-        return '#22c55e';
-      case 'moyen':
-        return '#f59e0b';
-      case 'difficile':
-        return '#ef4444';
-      default:
-        return '#6b7280';
+      case 'facile': return '#22c55e';
+      case 'moyen':  return '#f59e0b';
+      case 'difficile': return '#ef4444';
+      default: return '#6b7280';
     }
   };
 
@@ -49,7 +109,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
             <View style={styles.metaItem}>
               <Ionicons name="time-outline" size={18} color={isDarkMode ? '#9ca3af' : '#6b7280'} />
               <Text style={[styles.metaText, isDarkMode && styles.darkMetaText]}>
-                {recipe.prepTime} min
+                {recipe.prepTime} {t.minutes}
               </Text>
             </View>
             {recipe.servings && (
@@ -58,7 +118,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
                 <View style={styles.metaItem}>
                   <Ionicons name="people-outline" size={18} color={isDarkMode ? '#9ca3af' : '#6b7280'} />
                   <Text style={[styles.metaText, isDarkMode && styles.darkMetaText]}>
-                    {recipe.servings} pers.
+                    {recipe.servings} {t.persons}
                   </Text>
                 </View>
               </>
@@ -75,15 +135,15 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
               <View style={styles.compatibilityHeader}>
                 <Ionicons name="checkmark-circle" size={20} color="#22c55e" />
                 <Text style={[styles.compatibilityText, isDarkMode && styles.darkCompatibilityText]}>
-                  {recipe.availableIngredients} / {recipe.totalIngredients} ingrédients disponibles
+                  {recipe.availableIngredients} / {recipe.totalIngredients} {t.ingredientsAvailable}
                 </Text>
               </View>
               <View style={styles.progressBar}>
-                <View 
+                <View
                   style={[
-                    styles.progressFill, 
+                    styles.progressFill,
                     { width: `${Math.round((recipe.availableIngredients! / recipe.totalIngredients) * 100)}%` }
-                  ]} 
+                  ]}
                 />
               </View>
             </View>
@@ -104,7 +164,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
           <View style={styles.sectionHeader}>
             <Ionicons name="list" size={22} color={isDarkMode ? '#fff' : '#111827'} />
             <Text style={[styles.sectionTitle, isDarkMode && styles.darkSectionTitle]}>
-              Ingrédients
+              {t.ingredients}
             </Text>
           </View>
           <View style={[styles.ingredientsCard, isDarkMode && styles.darkIngredientsCard]}>
@@ -119,7 +179,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
               ))
             ) : (
               <Text style={[styles.noDataText, isDarkMode && styles.darkNoDataText]}>
-                Aucun ingrédient disponible
+                {t.noIngredientsAvailable}
               </Text>
             )}
           </View>
@@ -130,7 +190,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
           <View style={styles.sectionHeader}>
             <Ionicons name="clipboard" size={22} color={isDarkMode ? '#fff' : '#111827'} />
             <Text style={[styles.sectionTitle, isDarkMode && styles.darkSectionTitle]}>
-              Étapes
+              {t.steps}
             </Text>
           </View>
           {recipe.steps && recipe.steps.length > 0 ? (
@@ -146,9 +206,73 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipe, onBack }) => {
             ))
           ) : (
             <Text style={[styles.noDataText, isDarkMode && styles.darkNoDataText]}>
-              Aucune étape disponible
+              {t.noStepsAvailable}
             </Text>
           )}
+        </View>
+
+        {/* Section Enregistrer */}
+        <View style={styles.section}>
+          <TouchableOpacity
+            style={[styles.saveButton, isSaved && styles.savedButton, isDarkMode && !isSaved && styles.darkSaveButton]}
+            onPress={toggleSave}
+            disabled={savingRecipe}
+          >
+            {savingRecipe ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <>
+                <Ionicons name={isSaved ? 'bookmark' : 'bookmark-outline'} size={20} color="#fff" />
+                <Text style={styles.saveButtonText}>
+                  {isSaved ? t.savedRecipe : t.saveRecipe}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Section Note & Commentaire */}
+        <View style={[styles.section, styles.ratingSection, isDarkMode && styles.darkRatingSection]}>
+          <Text style={[styles.sectionTitle, isDarkMode && styles.darkSectionTitle, { marginBottom: 12 }]}>
+            {t.yourRating}
+          </Text>
+
+          {/* Étoiles */}
+          <View style={styles.starsRow}>
+            {[1, 2, 3, 4, 5].map(star => (
+              <TouchableOpacity key={star} onPress={() => setRating(star)} style={styles.starBtn}>
+                <Ionicons
+                  name={star <= rating ? 'star' : 'star-outline'}
+                  size={32}
+                  color={star <= rating ? '#f59e0b' : isDarkMode ? '#4b5563' : '#d1d5db'}
+                />
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Commentaire */}
+          <TextInput
+            style={[styles.commentInput, isDarkMode && styles.darkCommentInput]}
+            placeholder={t.addComment}
+            placeholderTextColor={isDarkMode ? '#6b7280' : '#9ca3af'}
+            value={comment}
+            onChangeText={setComment}
+            multiline
+            numberOfLines={3}
+            textAlignVertical="top"
+          />
+
+          <TouchableOpacity
+            style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
+            onPress={handleSubmitRating}
+            disabled={submitting}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <Text style={styles.submitButtonText}>{t.submitRating}</Text>
+            )}
+          </TouchableOpacity>
         </View>
 
         <View style={{ height: 40 }} />
@@ -377,6 +501,77 @@ const styles = StyleSheet.create({
   },
   darkNoDataText: {
     color: '#6b7280',
+  },
+  // Save button
+  saveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#111827',
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  darkSaveButton: {
+    backgroundColor: '#374151',
+  },
+  savedButton: {
+    backgroundColor: '#00C8B4',
+  },
+  saveButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  // Rating section
+  ratingSection: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginHorizontal: 20,
+    marginBottom: 24,
+    paddingHorizontal: 20,
+  },
+  darkRatingSection: {
+    backgroundColor: '#1f2937',
+  },
+  starsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  starBtn: {
+    padding: 4,
+  },
+  commentInput: {
+    backgroundColor: '#f9fafb',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 14,
+    color: '#111827',
+    minHeight: 80,
+    marginBottom: 12,
+  },
+  darkCommentInput: {
+    backgroundColor: '#374151',
+    borderColor: '#4b5563',
+    color: '#fff',
+  },
+  submitButton: {
+    backgroundColor: '#00C8B4',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  submitButtonDisabled: {
+    backgroundColor: '#9ca3af',
+  },
+  submitButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
   },
 });
 

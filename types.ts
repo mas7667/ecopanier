@@ -24,9 +24,12 @@ export interface Recipe {
   isSuggested?: boolean;
   ingredients: string[];
   steps?: string[];
+  isSaved?: boolean;
+  rating?: number;   // 1-5
+  comment?: string;
 }
 
-export type ViewState = 'dashboard' | 'inventory' | 'scan' | 'recipes' | 'settings';
+export type ViewState = 'dashboard' | 'inventory' | 'scan' | 'recipes' | 'settings' | 'circulaires';
 
 export interface UserSettings {
   notifications: boolean;
@@ -38,6 +41,7 @@ export interface UserSettings {
 export interface DashboardProps {
   onNavigate: (view: ViewState) => void;
   inventory: InventoryItem[];
+  onAdd?: (item: InventoryItem) => void;
 }
 
 export interface InventoryProps {

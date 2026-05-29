@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, FlatList, Image, TouchableOpacity, Platform, Modal, Alert } from 'react-native';
+import { View, Text, StyleSheet, TextInput, FlatList, Image, TouchableOpacity, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ItemDetailModal from '../components/ItemDetailModal';
 import ItemEditModal from '../components/ItemEditModal';
@@ -19,10 +19,6 @@ const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpd
   const [isEditModalVisible, setEditModalVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   
-  // New Item State
-  const [newItemName, setNewItemName] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState(CATEGORIES[1]);
-  const [newItemQuantity, setNewItemQuantity] = useState('1');
 
   const filteredItems = inventory.filter(item => {
     const matchesCategory = activeCategory === 'Toutes' || item.category === activeCategory;
@@ -37,30 +33,6 @@ const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpd
       case 'safe': return { color: '#059669', bg: '#d1fae5' };
       default: return { color: '#9ca3af', bg: '#f3f4f6' };
     }
-  };
-
-  const handleAddItem = () => {
-    if (!newItemName) {
-      Alert.alert("Erreur", "Le nom est requis");
-      return;
-    }
-
-    const newItem: InventoryItem = {
-      id: Date.now().toString(),
-      name: newItemName,
-      category: newItemCategory,
-      quantity: parseFloat(newItemQuantity) || 1,
-      unit: 'unité',
-      expiryDate: '2025-01-30', // Mock default expiry
-      daysUntilExpiry: 30,
-      status: 'safe',
-      image: 'https://picsum.photos/200', // Random placeholder
-    };
-
-    onAdd(newItem);
-    setModalVisible(false);
-    setNewItemName('');
-    setNewItemQuantity('1');
   };
 
   const renderItem = ({ item }: { item: InventoryItem }) => {
@@ -205,63 +177,16 @@ const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpd
         />
       )}
 
-      <Modal
-        animationType="slide"
-        transparent={true}
+      {/* Add Item Modal */}
+      <ItemEditModal
         visible={isModalVisible}
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Ajouter un produit</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#374151" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Nom du produit</Text>
-              <TextInput 
-                style={styles.input} 
-                value={newItemName}
-                onChangeText={setNewItemName}
-                placeholder="Ex: Pommes"
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Quantité</Text>
-              <TextInput 
-                style={styles.input} 
-                value={newItemQuantity}
-                onChangeText={setNewItemQuantity}
-                keyboardType="numeric"
-                placeholder="1"
-              />
-            </View>
-
-             <View style={styles.inputGroup}>
-              <Text style={styles.label}>Catégorie</Text>
-              <View style={styles.categorySelect}>
-                {CATEGORIES.slice(1, 5).map(cat => (
-                  <TouchableOpacity 
-                    key={cat} 
-                    style={[styles.catOption, newItemCategory === cat && styles.catOptionActive]}
-                    onPress={() => setNewItemCategory(cat)}
-                  >
-                    <Text style={[styles.catOptionText, newItemCategory === cat && styles.catOptionTextActive]}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            <TouchableOpacity style={styles.submitBtn} onPress={handleAddItem}>
-              <Text style={styles.submitBtnText}>Ajouter</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        item={null}
+        onClose={() => setModalVisible(false)}
+        onSave={(item) => {
+          onAdd(item);
+          setModalVisible(false);
+        }}
+      />
 
       {/* Item Detail Modal */}
       <ItemDetailModal
@@ -524,82 +449,6 @@ const styles = StyleSheet.create({
   darkTabTextActive: {
     color: '#111827',
   },
-  // Modal Styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-    minHeight: 400,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  inputGroup: {
-    marginBottom: 20,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: '#f9fafb',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 16,
-  },
-  categorySelect: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  catOption: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-  },
-  catOptionActive: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
-  },
-  catOptionText: {
-    fontSize: 12,
-    color: '#374151',
-  },
-  catOptionTextActive: {
-    color: '#fff',
-  },
-  submitBtn: {
-    backgroundColor: '#00C8B4',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  submitBtnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  }
 });
 
 export default Inventory;

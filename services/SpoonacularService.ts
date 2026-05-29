@@ -1,6 +1,6 @@
-// Mettez votre clé API Spoonacular ici
-// Obtenez-la gratuitement sur : https://spoonacular.com/food-api/console#Dashboard
-const SPOONACULAR_API_KEY = '78c0c1a904e849e18880f4b1f9198361'; // Remplacez par votre clé
+import { translationService } from './TranslationService';
+
+const SPOONACULAR_API_KEY = process.env.EXPO_PUBLIC_SPOONACULAR_API_KEY ?? '';
 const BASE_URL = 'https://api.spoonacular.com'
 
 // Dictionnaire de traduction français -> anglais pour les ingrédients courants
@@ -80,9 +80,14 @@ export interface RecipeDetails extends Recipe {
   diets?: string[]
 }
 
+interface SearchOptions {
+  language?: string;
+}
+
 export const spoonacularService = {
   // Rechercher par ingrédients
-  async searchByIngredients(ingredients: string[]): Promise<Recipe[]> {
+  async searchByIngredients(ingredients: string[], options?: SearchOptions): Promise<Recipe[]> {
+    const targetLang = options?.language || 'fr';
     // Traduire les ingrédients en anglais
     const translatedIngredients = ingredients.map(ing => translateIngredient(ing));
     console.log('Ingrédients originaux:', ingredients);
@@ -112,18 +117,39 @@ export const spoonacularService = {
       throw new Error('Invalid response format from Spoonacular API');
     }
     
-    return data.map((r: any) => ({
+    // Construction des objets
+    const recipes = data.map((r: any) => ({
       id: r.id,
-      title: r.title,
+      title: r.title, // Sera traduit ci-dessous
       image: r.image,
       usedIngredients: r.usedIngredients?.map((i: any) => i.name) || [],
       missedIngredients: r.missedIngredients?.map((i: any) => i.name) || [],
-    }))
+    }));
+
+    // Traduire les titres pour l'affichage liste
+    try {
+        const titles = await translationService.translateArray(recipes.map((r: any) => r.title), targetLang);
+        recipes.forEach((r: any, index: number) => {
+            if (titles[index]) r.title = titles[index];
+        });
+    } catch (e) {
+        console.warn('Erreur traduction titres:', e);
+    }
+
+    return recipes;
   },
 
   // Rechercher par mot-clé
-  async searchRecipes(query: string): Promise<Recipe[]> {
-    const url = `${BASE_URL}/recipes/complexSearch?query=${query}&number=10`;
+  async searchRecipes(query: string, options?: SearchOptions): Promise<Recipe[]> {
+    const targetLang = options?.language || 'fr';
+    // Traduire le mot clé en anglais si nécessaire (Spoonacular attend de l'anglais)
+    let translatedQuery = query;
+    if (targetLang !== 'en') {
+       // TODO: Idéalement il faudrait traduire la requête VERS l'anglais pour la recherche
+       // Mais pour l'instant on laisse tel quel ou on implémente une traduction inverse simple
+    }
+
+    const url = `${BASE_URL}/recipes/complexSearch?query=${translatedQuery}&number=10`;
     const response = await fetch(url, {
       headers: {
         'x-api-key': SPOONACULAR_API_KEY,
@@ -132,25 +158,37 @@ export const spoonacularService = {
     });
     
     if (!response.ok) {
-      const errorText = await response.text();
       throw new Error(`Spoonacular API error: ${response.status}`);
     }
-    
+
     const data = await response.json();
-    
+
     if (!data.results || !Array.isArray(data.results)) {
       throw new Error('Invalid response format from Spoonacular API');
     }
     
-    return data.results.map((r: any) => ({
+    const recipes = data.results.map((r: any) => ({
       id: r.id,
       title: r.title,
       image: r.image,
-    }))
+    }));
+
+    // Traduire les titres trouvés
+    try {
+        const titles = await translationService.translateArray(recipes.map((r: any) => r.title), targetLang);
+        recipes.forEach((r: any, index: number) => {
+            if (titles[index]) r.title = titles[index];
+        });
+    } catch (e) {
+        console.warn('Erreur traduction titres:', e);
+    }
+    
+    return recipes;
   },
 
   // Obtenir les détails d'une recette
-  async getRecipeById(id: number): Promise<RecipeDetails> {
+  async getRecipeById(id: number, options?: SearchOptions): Promise<RecipeDetails> {
+    const targetLang = options?.language || 'fr';
     const url = `${BASE_URL}/recipes/${id}/information`;
     const response = await fetch(url, {
       headers: {
@@ -160,23 +198,46 @@ export const spoonacularService = {
     });
     
     if (!response.ok) {
-      const errorText = await response.text();
       throw new Error(`Spoonacular API error: ${response.status}`);
     }
     
     const r = await response.json();
-    
-    return {
-      id: r.id,
-      title: r.title,
-      image: r.image,
-      readyInMinutes: r.readyInMinutes,
-      servings: r.servings,
-      instructions: r.instructions || '',
-      ingredients: r.extendedIngredients?.map((i: any) => i.original) || [],
-      summary: r.summary?.replace(/<[^>]*>/g, '') || '',
-      sourceUrl: r.sourceUrl,
-      diets: r.diets,
+
+    // Traduction (en parallèle pour la vitesse)
+    try {
+      const [titleTr, summaryTr, instructionsTr, ingredientsTr] = await Promise.all([
+        translationService.translate(r.title, targetLang),
+        translationService.translate(r.summary?.replace(/<[^>]*>/g, '') || '', targetLang),
+        translationService.translate(r.instructions || '', targetLang),
+        translationService.translateArray(r.extendedIngredients?.map((i: any) => i.original) || [], targetLang)
+      ]);
+
+      return {
+        id: r.id,
+        title: titleTr,
+        image: r.image,
+        readyInMinutes: r.readyInMinutes,
+        servings: r.servings,
+        instructions: instructionsTr,
+        ingredients: ingredientsTr, // Liste traduite
+        summary: summaryTr,
+        sourceUrl: r.sourceUrl,
+        diets: r.diets,
+      }
+    } catch (e) {
+      console.warn('Erreur de traduction:', e);
+      return {
+        id: r.id,
+        title: r.title,
+        image: r.image,
+        readyInMinutes: r.readyInMinutes,
+        servings: r.servings,
+        instructions: r.instructions || '',
+        ingredients: r.extendedIngredients?.map((i: any) => i.original) || [],
+        summary: r.summary?.replace(/<[^>]*>/g, '') || '',
+        sourceUrl: r.sourceUrl,
+        diets: r.diets,
+      }
     }
   },
 

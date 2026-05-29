@@ -22,8 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-# My paritcula files 
+
+# Environment variables
+.env
+.env.local
+
+# My particular files 
 
 ARCHITECTURE.md
 MIGRATION_GUIDE.md
 RESTRUCTURATION_SUMMARY.md
+SUPABASE_SCHEMA_FINAL.md
+SUPABASE_SCHEMA.md
+DATABASE_SCHEMA.md
+ARCHITECTURE_DONNEES.md
+env.d.ts

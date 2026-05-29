@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View, Button, Alert, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 import { InventoryItem } from '../types';
+import { computeExpiryStatus } from '../utils/expiry';
+import { normalizeProduct, normalizedProductToInventoryItem } from '../services/ProductNormalizationService';
 
 interface ScanEcranProps {
   onAdd: (item: InventoryItem) => void;
@@ -54,6 +56,7 @@ const ScanEcran: React.FC<ScanEcranProps> = ({ onAdd, onFinish }) => {
     const fallbackExpiry = new Date();
     fallbackExpiry.setDate(fallbackExpiry.getDate() + 30);
     const expiryDate = manualExpiryDate || fallbackExpiry.toISOString().slice(0, 10);
+    const { daysUntilExpiry, status } = computeExpiryStatus(expiryDate);
 
     const newItem: InventoryItem = {
       id: Date.now().toString(),
@@ -62,12 +65,13 @@ const ScanEcran: React.FC<ScanEcranProps> = ({ onAdd, onFinish }) => {
       quantity: parseFloat(manualQuantity) || 1,
       unit: manualUnit.trim() || 'unité',
       expiryDate,
-      daysUntilExpiry: 30,
-      status: 'safe',
+      daysUntilExpiry,
+      status,
       image: manualImage.trim() || 'https://picsum.photos/200',
       barcode: manualBarcode || undefined,
     };
 
+    console.log('[ScanEcran] Ajout manuel:', newItem.name, '| cat:', newItem.category, '| image:', newItem.image?.slice(0, 60));
     onAdd(newItem);
     setSuccessMessage('Produit ajouté manuellement.');
     setMode('success');
@@ -87,42 +91,24 @@ const ScanEcran: React.FC<ScanEcranProps> = ({ onAdd, onFinish }) => {
     lastScanRef.current = { data, time: now };
     setScanned(true);
 
-    console.log(`Code scanné : ${data} (${type})`);
+    const offUrl = `https://world.openfoodfacts.org/api/v0/product/${data}.json`;
+    console.log('[ScanEcran] Barcode scanné:', data, '| type:', type);
+    console.log('[ScanEcran] OFF API:', offUrl);
 
     try {
-      const response = await fetch(`https://world.openfoodfacts.org/api/v0/product/${data}.json`);
+      const response = await fetch(offUrl);
       const json = await response.json();
+      console.log('[ScanEcran] OFF status:', json.status, '| produit:', json.product?.product_name ?? 'non trouvé');
 
       if (json.status === 1) {
-        const nomProduit = json.product?.product_name || 'Produit';
-        const image = json.product?.image_front_small_url || 'https://picsum.photos/200';
-        const quantityText = json.product?.quantity || '';
-        const categories = json.product?.categories_tags || [];
-        const category = Array.isArray(categories) && categories.length > 0
-          ? String(categories[0]).replace('fr:', '').replace('en:', '').replace(/-/g, ' ')
-          : 'Autres';
-
-        const expiryDate = new Date();
-        expiryDate.setDate(expiryDate.getDate() + 30);
-        const isoDate = expiryDate.toISOString().slice(0, 10);
-
-        const newItem: InventoryItem = {
-          id: Date.now().toString(),
-          name: nomProduit,
-          category,
-          quantity: 1,
-          unit: quantityText || 'unité',
-          expiryDate: isoDate,
-          daysUntilExpiry: 30,
-          status: 'safe',
-          image,
-          barcode: data,
-        };
-
+        const normalized = normalizeProduct(json.product, data);
+        const newItem = normalizedProductToInventoryItem(normalized);
+        console.log('[ScanEcran] Item normalisé → onAdd:', newItem.name, '| image:', newItem.image?.slice(0, 60));
         onAdd(newItem);
-        setSuccessMessage(`Produit ajouté : ${nomProduit}`);
+        setSuccessMessage(`Produit ajouté : ${normalized.name}`);
         setMode('success');
       } else {
+        console.log('[ScanEcran] Produit non trouvé dans OFF → mode manuel');
         setManualBarcode(data);
         setManualName('');
         setManualCategory('Autres');
@@ -133,7 +119,7 @@ const ScanEcran: React.FC<ScanEcranProps> = ({ onAdd, onFinish }) => {
         setMode('manual');
       }
     } catch (error) {
-      console.error(error);
+      console.error('[ScanEcran] Erreur OFF API:', error);
       Alert.alert('Erreur', 'Problème de connexion.');
       resetScan();
     }
