@@ -28,7 +28,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>([]);
 
   const addToShoppingList = (item: InventoryItem) => {
-    // Vérifier si l'article n'est pas déjà dans la liste
+    // Un article déjà présent dans la liste n'est pas ajouté une deuxième fois.
     if (!shoppingList.find(shopItem => shopItem.id === item.id)) {
       setShoppingList([...shoppingList, { ...item, addedFromInventory: true }]);
     }

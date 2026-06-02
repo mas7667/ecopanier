@@ -1,5 +1,7 @@
 import { InventoryItem } from '../types';
 
+// Le statut d'un aliment dépend du nombre de jours restants avant expiration :
+// 3 jours ou moins → urgent, entre 4 et 7 jours → soon, au-delà → safe.
 export function computeExpiryStatus(expiryDate: string): {
   daysUntilExpiry: number;
   status: InventoryItem['status'];

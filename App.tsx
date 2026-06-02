@@ -24,6 +24,8 @@ const AppContent: React.FC = () => {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [inventoryLoading, setInventoryLoading] = useState(false);
 
+  // La session Supabase est restaurée au démarrage, puis maintenue à jour via un listener
+  // qui réagit aux connexions et déconnexions pendant toute la durée de vie de l'app.
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
@@ -37,6 +39,8 @@ const AppContent: React.FC = () => {
     return () => subscription.unsubscribe();
   }, []);
 
+  // L'inventaire est rechargé depuis Supabase chaque fois que la session change
+  // (connexion d'un autre utilisateur, déconnexion, etc.).
   useEffect(() => {
     if (!session) {
       setInventory([]);
@@ -66,14 +70,16 @@ const AppContent: React.FC = () => {
     }
   };
 
+  // La suppression et la mise à jour sont appliquées immédiatement en local
+  // pour que l'interface réagisse sans délai, puis synchronisées avec Supabase en arrière-plan.
   const handleDeleteItem = async (id: string) => {
     setInventory(prev => prev.filter(i => i.id !== id));
-    try { await inventoryService.deleteItem(id); } catch { /* déjà supprimé localement */ }
+    try { await inventoryService.deleteItem(id); } catch {}
   };
 
   const handleUpdateItem = async (updatedItem: InventoryItem) => {
     setInventory(prev => prev.map(i => i.id === updatedItem.id ? updatedItem : i));
-    try { await inventoryService.updateItem(updatedItem); } catch { /* déjà mis à jour localement */ }
+    try { await inventoryService.updateItem(updatedItem); } catch {}
   };
 
   if (authLoading) {

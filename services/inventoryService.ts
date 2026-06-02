@@ -4,6 +4,8 @@ import { computeExpiryStatus } from '../utils/expiry';
 
 const TABLE = 'inventory_items';
 
+// Convertit une ligne brute de Supabase en objet InventoryItem typé,
+// en calculant le statut d'expiration à la volée plutôt que de le stocker en base.
 function rowToItem(row: any): InventoryItem {
   const expiryDate = row.expiry_date ?? '';
   const { daysUntilExpiry, status } = computeExpiryStatus(expiryDate);
@@ -29,23 +31,16 @@ async function getUserId(): Promise<string> {
 
 export const inventoryService = {
   async loadInventory(): Promise<InventoryItem[]> {
-    console.log('[inventoryService] Chargement inventaire...');
     const { data, error } = await supabase
       .from(TABLE)
       .select('*')
       .order('created_at', { ascending: true });
 
-    if (error) {
-      console.error('[inventoryService] Erreur load:', error.message);
-      throw error;
-    }
-    const items = (data ?? []).map(rowToItem);
-    console.log('[inventoryService] Chargé:', items.length, 'items');
-    return items;
+    if (error) throw error;
+    return (data ?? []).map(rowToItem);
   },
 
   async addItem(item: InventoryItem): Promise<InventoryItem> {
-    console.log('[inventoryService] Ajout:', item.name, '| cat:', item.category, '| image:', item.image?.slice(0, 60));
     const user_id = await getUserId();
     const { data, error } = await supabase
       .from(TABLE)
@@ -62,17 +57,11 @@ export const inventoryService = {
       .select()
       .single();
 
-    if (error) {
-      console.error('[inventoryService] Erreur add:', error.message);
-      throw error;
-    }
-    const saved = rowToItem(data);
-    console.log('[inventoryService] Item sauvé avec id:', saved.id);
-    return saved;
+    if (error) throw error;
+    return rowToItem(data);
   },
 
   async updateItem(item: InventoryItem): Promise<void> {
-    console.log('[inventoryService] Mise à jour id:', item.id, '|', item.name);
     const { error } = await supabase
       .from(TABLE)
       .update({
@@ -86,24 +75,15 @@ export const inventoryService = {
       })
       .eq('id', Number(item.id));
 
-    if (error) {
-      console.error('[inventoryService] Erreur update:', error.message);
-      throw error;
-    }
-    console.log('[inventoryService] Mis à jour:', item.id);
+    if (error) throw error;
   },
 
   async deleteItem(id: string): Promise<void> {
-    console.log('[inventoryService] Suppression id:', id);
     const { error } = await supabase
       .from(TABLE)
       .delete()
       .eq('id', Number(id));
 
-    if (error) {
-      console.error('[inventoryService] Erreur delete:', error.message);
-      throw error;
-    }
-    console.log('[inventoryService] Supprimé:', id);
+    if (error) throw error;
   },
 };

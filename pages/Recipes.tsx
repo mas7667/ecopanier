@@ -15,7 +15,8 @@ import { stripHtml, parseHtmlSteps } from '../utils/parseHtml';
 
 const COMPAT_FILTERS = [0, 25, 50, 75] as const;
 
-// Module-level cache — persists for the entire app session (until closed)
+// Variable hors composant : les recettes suggérées survivent aux re-rendus et changements d'onglet.
+// Elles sont rechargées uniquement au premier montage ou quand l'utilisateur déclenche manuellement un rafraîchissement.
 let sessionSuggestedRecipes: Recipe[] = [];
 
 const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
@@ -37,10 +38,11 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
       .catch(() => {});
   }, []);
 
-  // Auto-generate suggestions: all inventory sorted by urgency (expiring first)
+  // Les suggestions sont générées automatiquement à partir de l'inventaire entier,
+  // les aliments les plus proches de leur expiration étant envoyés en tête de liste à Spoonacular.
+  // Un deuxième appel (refreshKey > 0) force le rechargement, sinon le cache de session est utilisé.
   useEffect(() => {
     if (inventory.length === 0) return;
-    // Skip if already fetched this session (cache populated) and not a manual refresh
     if (sessionSuggestedRecipes.length > 0 && refreshKey === 0) return;
 
     let cancelled = false;
@@ -48,7 +50,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
       setLoadingSuggestions(true);
       setSuggestedRecipes([]);
       try {
-        // Ingrédients triés par urgence d'expiration
         const sortedIngredients = [...inventory]
           .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry)
           .map(i => i.name);
@@ -123,7 +124,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
           <Text style={[styles.subtitle, isDarkMode && styles.darkSubtitle]}>{t.recipesSubtitle}</Text>
         </View>
 
-        {/* Tabs */}
         <View style={[styles.tabs, isDarkMode && styles.darkTabs]}>
           <TouchableOpacity 
             style={[styles.tab, activeTab === 'suggested' && styles.tabActive, isDarkMode && styles.darkTab, activeTab === 'suggested' && isDarkMode && styles.darkTabActive]}
@@ -140,7 +140,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
           </TouchableOpacity>
         </View>
 
-        {/* Chef IA card — present in both tabs, content adapts */}
         <View style={[styles.aiCard, isDarkMode && styles.darkAiCard]}>
           <View style={styles.aiHeader}>
             <Ionicons name="sparkles" size={20} color="#00C8B4" />
@@ -183,7 +182,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
           )}
         </View>
 
-        {/* Filtres de compatibilité */}
         <View style={styles.filterRow}>
           {COMPAT_FILTERS.map(level => (
             <TouchableOpacity
@@ -198,7 +196,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
           ))}
         </View>
 
-        {/* Recipe List */}
         <View style={styles.list}>
           {activeTab === 'suggested' && loadingSuggestions ? (
             <View style={styles.loadingContainer}>
@@ -309,7 +306,6 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
     </View>
   );
 
-  // Page de génération de recette
   if (showGeneratePage) {
     return (
       <GenerateRecipe
@@ -450,64 +446,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: '700',
     fontSize: 13,
-  },
-  suggestedBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#ecfdf5',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#d1fae5',
-  },
-  darkSuggestedBar: {
-    backgroundColor: '#1f2937',
-    borderColor: '#374151',
-  },
-  suggestedBarLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  suggestedBarText: {
-    fontSize: 12,
-    color: '#065f46',
-    fontWeight: '500',
-    flexShrink: 1,
-  },
-  darkSuggestedBarText: {
-    color: '#9ca3af',
-  },
-  refreshBtn: {
-    padding: 4,
-    marginLeft: 8,
-  },
-  generateCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-  },
-  darkGenerateCard: {
-    backgroundColor: '#1f2937',
-    borderColor: '#374151',
-  },
-  generateCardText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  darkGenerateCardText: {
-    color: '#fff',
   },
   loadingContainer: {
     alignItems: 'center',
@@ -717,9 +655,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  darkProgressValue: {
-    fontWeight: '700',
-  },
   track: {
     height: 6,
     backgroundColor: '#f3f4f6',
@@ -750,136 +685,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: '600',
     fontSize: 14,
-  },
-  // Modal Styles
-  modalContainer: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  darkModalContainer: {
-    backgroundColor: '#111827',
-  },
-  modalImage: {
-    width: '100%',
-    height: 300,
-    backgroundColor: '#111827',
-  },
-  closeBtn: {
-    position: 'absolute',
-    top: 40,
-    right: 20,
-    backgroundColor: 'rgba(0,0,0,0.1)',
-    padding: 8,
-    borderRadius: 20,
-    zIndex: 10,
-  },
-  emptyModalContent: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 40,
-  },
-  emptyModalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    marginTop: 24,
-    textAlign: 'center',
-  },
-  darkEmptyModalTitle: {
-    color: '#fff',
-  },
-  emptyModalSubtitle: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  darkEmptyModalSubtitle: {
-    color: '#9ca3af',
-  },
-  modalContent: {
-    padding: 24,
-    marginTop: -24,
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-  },
-  modalHeader: {
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#111827',
-    marginBottom: 8,
-  },
-  modalMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  modalMetaText: {
-    color: '#6b7280',
-    fontWeight: '600',
-  },
-  dot: {
-    color: '#d1d5db',
-  },
-  modalDesc: {
-    fontSize: 16,
-    color: '#4b5563',
-    lineHeight: 24,
-    marginBottom: 32,
-  },
-  section: {
-    marginBottom: 32,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 16,
-  },
-  ingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  bullet: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#00C8B4',
-    marginRight: 12,
-  },
-  ingText: {
-    fontSize: 16,
-    color: '#374151',
-  },
-  stepRow: {
-    flexDirection: 'row',
-    marginBottom: 20,
-  },
-  stepNum: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#f3f4f6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 16,
-  },
-  stepNumText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  stepText: {
-    flex: 1,
-    fontSize: 16,
-    color: '#374151',
-    lineHeight: 24,
   },
 });
 

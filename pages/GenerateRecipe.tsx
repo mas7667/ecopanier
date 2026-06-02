@@ -414,14 +414,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#22c55e',
     borderColor: '#22c55e',
   },
-  itemImage: {
-    width: 70,
-    height: 70,
-    borderRadius: 12,
-    backgroundColor: '#f3f4f6',
-    marginBottom: 10,
-    marginTop: 8,
-  },
   itemName: {
     fontSize: 15,
     fontWeight: '600',

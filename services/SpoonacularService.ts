@@ -3,7 +3,8 @@ import { translationService } from './TranslationService';
 const SPOONACULAR_API_KEY = process.env.EXPO_PUBLIC_SPOONACULAR_API_KEY ?? '';
 const BASE_URL = 'https://api.spoonacular.com'
 
-// Dictionnaire de traduction français -> anglais pour les ingrédients courants
+// Table de correspondance pour les ingrédients courants, car Spoonacular n'accepte que l'anglais.
+// La traduction complète passe par TranslationService, mais ce dictionnaire couvre les cas fréquents sans appel réseau.
 const ingredientTranslations: { [key: string]: string } = {
   // Produits laitiers
   'lait': 'milk',
@@ -56,7 +57,8 @@ const ingredientTranslations: { [key: string]: string } = {
   'huile': 'oil',
 };
 
-// Fonction pour traduire un ingrédient en anglais
+// Retourne la traduction anglaise d'un ingrédient si elle existe dans le dictionnaire local,
+// sinon renvoie l'ingrédient tel quel (TranslationService prendra le relais pour les cas inconnus).
 function translateIngredient(ingredient: string): string {
   const lowerIngredient = ingredient.toLowerCase().trim();
   return ingredientTranslations[lowerIngredient] || ingredient;
@@ -85,16 +87,12 @@ interface SearchOptions {
 }
 
 export const spoonacularService = {
-  // Rechercher par ingrédients
+  // Recherche des recettes réalisables avec les ingrédients fournis (triés par urgence d'expiration côté appelant).
+  // Les noms sont traduits vers le français après réception de la réponse.
   async searchByIngredients(ingredients: string[], options?: SearchOptions): Promise<Recipe[]> {
     const targetLang = options?.language || 'fr';
-    // Traduire les ingrédients en anglais
     const translatedIngredients = ingredients.map(ing => translateIngredient(ing));
-    console.log('Ingrédients originaux:', ingredients);
-    console.log('Ingrédients traduits:', translatedIngredients);
-    
     const url = `${BASE_URL}/recipes/findByIngredients?ingredients=${translatedIngredients.join(',')}&number=3`;
-    console.log('Spoonacular URL:', url);
     
     const response = await fetch(url, {
       headers: {
@@ -110,14 +108,10 @@ export const spoonacularService = {
     }
     
     const data = await response.json();
-    console.log('Spoonacular raw response:', data);
-    
     if (!Array.isArray(data)) {
-      console.error('Expected array but got:', typeof data, data);
       throw new Error('Invalid response format from Spoonacular API');
     }
-    
-    // Construction des objets
+
     const recipes = data.map((r: any) => ({
       id: r.id,
       title: r.title, // Sera traduit ci-dessous
@@ -126,7 +120,6 @@ export const spoonacularService = {
       missedIngredients: r.missedIngredients?.map((i: any) => i.name) || [],
     }));
 
-    // Traduire les titres pour l'affichage liste
     try {
         const titles = await translationService.translateArray(recipes.map((r: any) => r.title), targetLang);
         recipes.forEach((r: any, index: number) => {
@@ -139,17 +132,11 @@ export const spoonacularService = {
     return recipes;
   },
 
-  // Rechercher par mot-clé
+  // Recherche de recettes par mot-clé libre. Spoonacular retourne les titres en anglais,
+  // qui sont ensuite traduits vers la langue de l'utilisateur.
   async searchRecipes(query: string, options?: SearchOptions): Promise<Recipe[]> {
     const targetLang = options?.language || 'fr';
-    // Traduire le mot clé en anglais si nécessaire (Spoonacular attend de l'anglais)
-    let translatedQuery = query;
-    if (targetLang !== 'en') {
-       // TODO: Idéalement il faudrait traduire la requête VERS l'anglais pour la recherche
-       // Mais pour l'instant on laisse tel quel ou on implémente une traduction inverse simple
-    }
-
-    const url = `${BASE_URL}/recipes/complexSearch?query=${translatedQuery}&number=10`;
+    const url = `${BASE_URL}/recipes/complexSearch?query=${query}&number=10`;
     const response = await fetch(url, {
       headers: {
         'x-api-key': SPOONACULAR_API_KEY,
@@ -173,7 +160,6 @@ export const spoonacularService = {
       image: r.image,
     }));
 
-    // Traduire les titres trouvés
     try {
         const titles = await translationService.translateArray(recipes.map((r: any) => r.title), targetLang);
         recipes.forEach((r: any, index: number) => {
@@ -186,7 +172,8 @@ export const spoonacularService = {
     return recipes;
   },
 
-  // Obtenir les détails d'une recette
+  // Récupère les détails complets d'une recette (titre, résumé, ingrédients, instructions)
+  // et traduit l'ensemble en parallèle pour minimiser le temps d'attente.
   async getRecipeById(id: number, options?: SearchOptions): Promise<RecipeDetails> {
     const targetLang = options?.language || 'fr';
     const url = `${BASE_URL}/recipes/${id}/information`;
@@ -203,7 +190,6 @@ export const spoonacularService = {
     
     const r = await response.json();
 
-    // Traduction (en parallèle pour la vitesse)
     try {
       const [titleTr, summaryTr, instructionsTr, ingredientsTr] = await Promise.all([
         translationService.translate(r.title, targetLang),
@@ -219,7 +205,7 @@ export const spoonacularService = {
         readyInMinutes: r.readyInMinutes,
         servings: r.servings,
         instructions: instructionsTr,
-        ingredients: ingredientsTr, // Liste traduite
+        ingredients: ingredientsTr,
         summary: summaryTr,
         sourceUrl: r.sourceUrl,
         diets: r.diets,
@@ -241,18 +227,4 @@ export const spoonacularService = {
     }
   },
 
-  // Recettes aléatoires
-  async getRandomRecipes(number: number = 5): Promise<Recipe[]> {
-    const response = await fetch(
-      `${BASE_URL}/recipes/random?number=${number}&apiKey=${SPOONACULAR_API_KEY}`
-    )
-    const data = await response.json()
-    return data.recipes.map((r: any) => ({
-      id: r.id,
-      title: r.title,
-      image: r.image,
-      readyInMinutes: r.readyInMinutes,
-      servings: r.servings,
-    }))
-  },
 }
