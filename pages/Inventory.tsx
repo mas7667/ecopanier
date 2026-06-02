@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, FlatList, Image, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, TextInput, FlatList, TouchableOpacity, Alert, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ItemDetailModal from '../components/ItemDetailModal';
 import ItemEditModal from '../components/ItemEditModal';
@@ -7,6 +7,23 @@ import Header from '../components/Header';
 import { CATEGORIES } from '../constants';
 import { InventoryItem, InventoryProps } from '../types';
 import { useAppContext } from '../context/AppContext';
+import { getCategoryStyle } from '../utils/inventoryDefaultImages';
+
+const ItemImage: React.FC<{ item: InventoryItem }> = ({ item }) => {
+  const [imgError, setImgError] = useState(false);
+  const catStyle = getCategoryStyle(item.category);
+  if (catStyle.defaultImage) {
+    return <Image source={catStyle.defaultImage} style={styles.image} resizeMode="cover" />;
+  }
+  if (item.image && !imgError) {
+    return <Image source={{ uri: item.image }} style={styles.image} onError={() => setImgError(true)} />;
+  }
+  return (
+    <View style={[styles.image, styles.imagePlaceholder, { backgroundColor: catStyle.bgColor }]}>
+      <Text style={styles.placeholderEmoji}>{catStyle.emoji}</Text>
+    </View>
+  );
+};
 
 const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpdate, onNavigate }) => {
   const { isDarkMode, shoppingList, removeFromShoppingList } = useAppContext();
@@ -45,7 +62,7 @@ const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpd
           setShowDetailModal(true);
         }}
       >
-        <Image source={{ uri: item.image }} style={styles.image} />
+        <ItemImage item={item} />
         <View style={styles.cardContent}>
           <Text style={[styles.itemName, isDarkMode && styles.darkItemName]} numberOfLines={1}>{item.name}</Text>
           <Text style={[styles.itemCategory, isDarkMode && styles.darkItemCategory]}>{item.category}</Text>
@@ -62,7 +79,7 @@ const Inventory: React.FC<InventoryProps> = ({ inventory, onAdd, onDelete, onUpd
   const renderShoppingItem = ({ item }: { item: InventoryItem }) => {
     return (
       <View style={[styles.card, isDarkMode && styles.darkCard]}>
-        <Image source={{ uri: item.image }} style={styles.image} />
+        <ItemImage item={item} />
         <View style={styles.cardContent}>
           <Text style={[styles.itemName, isDarkMode && styles.darkItemName]} numberOfLines={1}>{item.name}</Text>
           <Text style={[styles.itemCategory, isDarkMode && styles.darkItemCategory]}>{item.category}</Text>
@@ -337,6 +354,13 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: 12,
     backgroundColor: '#f3f4f6',
+  },
+  imagePlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderEmoji: {
+    fontSize: 28,
   },
   cardContent: {
     flex: 1,

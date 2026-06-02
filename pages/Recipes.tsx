@@ -10,8 +10,13 @@ import RecipeDetail from './RecipeDetail';
 import { computeCompatibility } from '../utils/recipeCompatibility';
 import { recipeService } from '../services/recipeService';
 import { spoonacularService } from '../services/SpoonacularService';
+import { getRecipeStyle } from '../utils/recipeDefaultImages';
+import { stripHtml, parseHtmlSteps } from '../utils/parseHtml';
 
 const COMPAT_FILTERS = [0, 25, 50, 75] as const;
+
+// Module-level cache — persists for the entire app session (until closed)
+let sessionSuggestedRecipes: Recipe[] = [];
 
 const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
   const { isDarkMode, language } = useAppContext();
@@ -21,9 +26,10 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
   const [minCompatibility, setMinCompatibility] = useState<0 | 25 | 50 | 75>(0);
   const [savedRecipes, setSavedRecipes] = useState<Recipe[]>([]);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
-  const [suggestedRecipes, setSuggestedRecipes] = useState<Recipe[]>([]);
+  const [suggestedRecipes, setSuggestedRecipes] = useState<Recipe[]>(sessionSuggestedRecipes);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [imgErrors, setImgErrors] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     recipeService.getSavedRecipes()
@@ -33,51 +39,53 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
 
   // Auto-generate suggestions: all inventory sorted by urgency (expiring first)
   useEffect(() => {
-    if (activeTab !== 'suggested' || inventory.length === 0) return;
+    if (inventory.length === 0) return;
+    // Skip if already fetched this session (cache populated) and not a manual refresh
+    if (sessionSuggestedRecipes.length > 0 && refreshKey === 0) return;
 
     let cancelled = false;
     const fetchSuggestions = async () => {
       setLoadingSuggestions(true);
       setSuggestedRecipes([]);
       try {
+        // Ingrédients triés par urgence d'expiration
         const sortedIngredients = [...inventory]
           .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry)
           .map(i => i.name);
 
         const results = await spoonacularService.searchByIngredients(sortedIngredients, { language });
-        if (cancelled) return;
-
         const recipes: Recipe[] = [];
-        for (const r of results.slice(0, 5)) {
+        for (const r of results.slice(0, 3)) {
           if (cancelled) break;
           try {
             const details = await spoonacularService.getRecipeById(r.id, { language });
             recipes.push({
               id: `spoon-${r.id}`,
               name: details.title,
-              description: details.summary,
+              description: details.summary ? stripHtml(details.summary) : '',
               image: details.image,
               prepTime: details.readyInMinutes || 30,
               servings: details.servings,
               difficulty: 'Moyen' as const,
               ingredients: details.ingredients,
-              steps: details.instructions
-                ? details.instructions.split('\n').filter((s: string) => s.trim())
-                : [],
+              steps: details.instructions ? parseHtmlSteps(details.instructions) : [],
               availableIngredients: r.usedIngredients?.length || 0,
               totalIngredients: (r.usedIngredients?.length || 0) + (r.missedIngredients?.length || 0),
               isSuggested: true,
             });
           } catch {}
         }
-        if (!cancelled) setSuggestedRecipes(recipes);
+        if (!cancelled) {
+          setSuggestedRecipes(recipes);
+          sessionSuggestedRecipes = recipes;
+        }
       } catch {}
       if (!cancelled) setLoadingSuggestions(false);
     };
 
     fetchSuggestions();
     return () => { cancelled = true; };
-  }, [activeTab, inventory.length, refreshKey, language]);
+  }, [refreshKey, language]);
 
   const activeRecipes = activeTab === 'suggested' ? suggestedRecipes : savedRecipes;
   const recipesWithScore = activeRecipes
@@ -136,7 +144,7 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
         <View style={[styles.aiCard, isDarkMode && styles.darkAiCard]}>
           <View style={styles.aiHeader}>
             <Ionicons name="sparkles" size={20} color="#00C8B4" />
-            <Text style={[styles.aiTitle, isDarkMode && styles.darkAiTitle]}>Chef IA</Text>
+            <Text style={[styles.aiTitle, isDarkMode && styles.darkAiTitle]}>Assistant culinaire</Text>
           </View>
           {activeTab === 'suggested' ? (
             <>
@@ -147,12 +155,17 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
               </Text>
               <TouchableOpacity
                 style={styles.aiButton}
-                onPress={() => setRefreshKey(k => k + 1)}
+                onPress={() => setShowGeneratePage(true)}
                 disabled={loadingSuggestions}
               >
-                {loadingSuggestions
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={styles.aiButtonText}>Rafraîchir les suggestions</Text>}
+                {loadingSuggestions ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="sparkles" size={16} color="#fff" />
+                    <Text style={styles.aiButtonText}>Rechercher une recette</Text>
+                  </>
+                )}
               </TouchableOpacity>
             </>
           ) : (
@@ -164,7 +177,7 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
                 style={styles.aiButton}
                 onPress={() => setShowGeneratePage(true)}
               >
-                <Text style={styles.aiButtonText}>Générer une recette</Text>
+                <Text style={styles.aiButtonText}>Rechercher une recette</Text>
               </TouchableOpacity>
             </>
           )}
@@ -223,7 +236,21 @@ const Recipes: React.FC<RecipesProps> = ({ inventory }) => {
             recipesWithScore.map(({ recipe, compatibility }) => (
               <View key={recipe.id} style={styles.card}>
                 <View style={styles.imageContainer}>
-                  <Image source={{ uri: recipe.image }} style={styles.image} />
+                  {(() => {
+                    const rs = getRecipeStyle(recipe.name, recipe.ingredients);
+                    const showPlaceholder = !recipe.image || imgErrors.has(recipe.id);
+                    return showPlaceholder ? (
+                      <View style={[styles.imagePlaceholder, { backgroundColor: isDarkMode ? rs.darkBgColor : rs.bgColor }]}>
+                        <Text style={styles.placeholderEmoji}>{rs.emoji}</Text>
+                      </View>
+                    ) : (
+                      <Image
+                        source={{ uri: recipe.image }}
+                        style={styles.image}
+                        onError={() => setImgErrors(prev => new Set(prev).add(recipe.id))}
+                      />
+                    );
+                  })()}
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{compatibility}% compatible</Text>
                   </View>
@@ -411,6 +438,9 @@ const styles = StyleSheet.create({
     color: '#9ca3af',
   },
   aiButton: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
     backgroundColor: '#00C8B4',
     paddingVertical: 12,
     borderRadius: 12,
@@ -568,6 +598,15 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: '100%',
+  },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderEmoji: {
+    fontSize: 64,
   },
   badge: {
     position: 'absolute',

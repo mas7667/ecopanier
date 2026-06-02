@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge, ProgressBar } from '../../ui';
 import { useTheme } from '../../../hooks/useTheme';
 import { Recipe } from '../../../types';
+import { getRecipeStyle } from '../../../utils/recipeDefaultImages';
 
 interface RecipeCardProps {
   recipe: Recipe;
@@ -12,7 +13,10 @@ interface RecipeCardProps {
 
 export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onPress }) => {
   const { isDarkMode } = useTheme();
-  
+  const [imgError, setImgError] = useState(false);
+  const recipeStyle = getRecipeStyle(recipe.name, recipe.ingredients);
+  const showPlaceholder = !recipe.image || imgError;
+
   const compatibility = recipe.totalIngredients
     ? Math.round((recipe.availableIngredients! / recipe.totalIngredients) * 100)
     : 0;
@@ -34,7 +38,13 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onPress }) => {
     <Card variant="elevated" style={styles.card} padding={0} onPress={onPress}>
       {/* Image & Badge */}
       <View style={styles.imageContainer}>
-        <Image source={{ uri: recipe.image }} style={styles.image} />
+        {showPlaceholder ? (
+          <View style={[styles.imagePlaceholder, { backgroundColor: isDarkMode ? recipeStyle.darkBgColor : recipeStyle.bgColor }]}>
+            <Text style={styles.placeholderEmoji}>{recipeStyle.emoji}</Text>
+          </View>
+        ) : (
+          <Image source={{ uri: recipe.image }} style={styles.image} onError={() => setImgError(true)} />
+        )}
         <View style={styles.badgeContainer}>
           <Badge
             label={`${recipe.availableIngredients}/${recipe.totalIngredients} ingrédients`}
@@ -116,6 +126,15 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     resizeMode: 'cover',
+  },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderEmoji: {
+    fontSize: 64,
   },
   badgeContainer: {
     position: 'absolute',

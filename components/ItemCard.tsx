@@ -1,20 +1,35 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { InventoryItem } from '../types';
+import { getCategoryStyle } from '../utils/inventoryDefaultImages';
 
 interface ItemCardProps {
   item: InventoryItem;
 }
 
 const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
+  const [imgError, setImgError] = useState(false);
+  const catStyle = getCategoryStyle(item.category);
+
+  const renderImage = () => {
+    if (catStyle.defaultImage) {
+      return <Image source={catStyle.defaultImage} style={styles.image} resizeMode="cover" />;
+    }
+    if (item.image && !imgError) {
+      return <Image source={{ uri: item.image }} style={styles.image} onError={() => setImgError(true)} />;
+    }
+    return (
+      <View style={[styles.imagePlaceholder, { backgroundColor: catStyle.bgColor }]}>
+        <Text style={styles.placeholderEmoji}>{catStyle.emoji}</Text>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.card}>
       <View style={styles.imageContainer}>
-        <Image
-          source={{ uri: item.image }}
-          style={styles.image}
-        />
+        {renderImage()}
         {item.status === 'urgent' && (
           <View style={styles.urgentBadge}>
             <Text style={styles.badgeText}>Urgent</Text>
@@ -47,6 +62,15 @@ const styles = StyleSheet.create({
     position: 'relative',
     height: 120,
     backgroundColor: '#f3f4f6',
+  },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderEmoji: {
+    fontSize: 48,
   },
   image: {
     width: '100%',

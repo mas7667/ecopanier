@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge } from '../../ui';
 import { useTheme } from '../../../hooks/useTheme';
 import { InventoryItem } from '../../../types';
+import { getCategoryStyle } from '../../../utils/inventoryDefaultImages';
 
 interface InventoryCardProps {
   item: InventoryItem;
@@ -23,6 +24,22 @@ export const InventoryCard: React.FC<InventoryCardProps> = ({
   compact = false,
 }) => {
   const { isDarkMode } = useTheme();
+  const [imgError, setImgError] = useState(false);
+  const catStyle = getCategoryStyle(item.category);
+
+  const renderImage = (style: object) => {
+    if (catStyle.defaultImage) {
+      return <Image source={catStyle.defaultImage} style={style} resizeMode="cover" />;
+    }
+    if (item.image && !imgError) {
+      return <Image source={{ uri: item.image }} style={style} onError={() => setImgError(true)} />;
+    }
+    return (
+      <View style={[styles.imagePlaceholder, { backgroundColor: isDarkMode ? catStyle.darkBgColor : catStyle.bgColor }]}>
+        <Text style={styles.placeholderEmoji}>{catStyle.emoji}</Text>
+      </View>
+    );
+  };
 
   const getStatusVariant = (status: string) => {
     switch (status) {
@@ -54,7 +71,7 @@ export const InventoryCard: React.FC<InventoryCardProps> = ({
     return (
       <Card variant="elevated" onPress={onPress} style={styles.compactCard} padding={0}>
         <View style={styles.compactImageContainer}>
-          <Image source={{ uri: item.image }} style={styles.compactImage} />
+          {renderImage(styles.compactImage)}
           {item.status === 'urgent' && (
             <View style={styles.urgentBadgeOverlay}>
               <Badge label="Urgent" variant="danger" size="small" />
@@ -89,7 +106,7 @@ export const InventoryCard: React.FC<InventoryCardProps> = ({
   return (
     <Card variant="elevated" onPress={onPress} style={styles.card}>
       <View style={styles.imageContainer}>
-        <Image source={{ uri: item.image }} style={styles.image} />
+        {renderImage(styles.image)}
         <View style={styles.statusBadge}>
           <Badge
             label={getStatusLabel(item.status)}
@@ -162,6 +179,15 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 120,
     backgroundColor: '#f5f5f5',
+  },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderEmoji: {
+    fontSize: 48,
   },
   image: {
     width: '100%',

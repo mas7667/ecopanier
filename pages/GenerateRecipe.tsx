@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppContext } from '../context/AppContext';
 import { InventoryItem, Recipe } from '../types';
 import { spoonacularService } from '../services/SpoonacularService';
+import { stripHtml, parseHtmlSteps } from '../utils/parseHtml';
 import { RecipeCard } from '../components/features/recipes/RecipeCard';
 import RecipeDetail from './RecipeDetail';
 import { translations } from '../i18n/translations';
@@ -52,7 +53,7 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
     const selectedIngredients = inventory
       .filter(item => selectedItems.includes(item.id))
       .map(item => item.name);
-    
+
     if (selectedIngredients.length === 0) {
       Alert.alert(t.noIngredient, t.selectAtLeastOne);
       return;
@@ -61,71 +62,46 @@ const GenerateRecipe: React.FC<GenerateRecipeProps> = ({ inventory, onBack, onRe
     setIsGenerating(true);
 
     try {
-      // Rechercher des recettes avec Spoonacular
-      const spoonacularRecipes = await spoonacularService.searchByIngredients(selectedIngredients, { language });
+      const spoonResults = await spoonacularService.searchByIngredients(selectedIngredients, { language });
+      const recipes: Recipe[] = [];
+      for (const r of spoonResults.slice(0, 3)) {
+        try {
+          const details = await spoonacularService.getRecipeById(r.id, { language });
+          recipes.push({
+            id: `spoon-${r.id}`,
+            name: details.title,
+            description: details.summary ? stripHtml(details.summary) : '',
+            image: details.image,
+            prepTime: details.readyInMinutes || 30,
+            servings: details.servings,
+            difficulty: 'Moyen' as const,
+            ingredients: details.ingredients,
+            steps: details.instructions ? parseHtmlSteps(details.instructions) : [],
+            availableIngredients: r.usedIngredients?.length || 0,
+            totalIngredients: (r.usedIngredients?.length || 0) + (r.missedIngredients?.length || 0),
+            isSuggested: true,
+          });
+        } catch {}
+      }
 
-      console.log('Recettes Spoonacular (objets):', spoonacularRecipes);
-      
-      if (spoonacularRecipes.length === 0) {
-        setIsGenerating(false);
+      if (recipes.length === 0) {
         Alert.alert(t.noRecipeFound, t.noRecipeFoundDesc);
         return;
       }
 
-      // Afficher les recettes brutes en JSON pour debug
-      console.log('Recettes Spoonacular (JSON brut):', JSON.stringify(spoonacularRecipes, null, 2));
-
-      // Récupérer les détails des 3 premières recettes une par une
-      const recipes: Recipe[] = [];
-      
-      for (const r of spoonacularRecipes.slice(0, 3)) {
-        try {
-          console.log(`Fetching details for recipe ${r.id}...`);
-          const details = await spoonacularService.getRecipeById(r.id, { language });
-          console.log(`Details for ${r.id}:`, JSON.stringify(details, null, 2));
-          
-          recipes.push({
-        id: `spoon-${r.id}`,
-        name: details.title,
-        description: details.summary,
-        image: details.image,
-        prepTime: details.readyInMinutes || 30,
-        servings: details.servings,
-        difficulty: 'Moyen' as const,
-        ingredients: details.ingredients,
-        steps: details.instructions ? details.instructions.split('\n').filter(s => s.trim()) : [],
-        availableIngredients: r.usedIngredients?.length || 0,
-        totalIngredients: (r.usedIngredients?.length || 0) + (r.missedIngredients?.length || 0),
-        isSuggested: true,
-          });
-        } catch (detailError) {
-          console.error(`Erreur pour la recette ${r.id}:`, detailError);
-        }
-      }
-
-      setIsGenerating(false);
-      
-      // Stocker les recettes générées
       setGeneratedRecipes(recipes);
-      
-      // Retourner les recettes générées
-      if (onRecipesGenerated) {
-        onRecipesGenerated(recipes);
-      }
-      
+      if (onRecipesGenerated) onRecipesGenerated(recipes);
+
       Alert.alert(
         t.recipesGenerated,
         `${recipes.length} ${recipes.length > 1 ? t.recipesFoundCount : t.recipeFound}.`,
         [{ text: 'OK' }]
       );
-
     } catch (error) {
+      console.error('Erreur génération:', error);
+      Alert.alert(t.error, t.recipeGenerationError);
+    } finally {
       setIsGenerating(false);
-      console.error('Erreur lors de la génération:', error);
-      Alert.alert(
-        t.error,
-        t.recipeGenerationError
-      );
     }
   };
 
