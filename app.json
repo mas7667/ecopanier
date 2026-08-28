@@ -27,7 +27,7 @@
       "package": "com.ecopanier.app"
     },
     "web": {
-      "favicon": "./assets/favicon.svg",
+      "favicon": "./assets/boulangerie.png",
       "bundler": "metro"
     },
     "plugins": [
